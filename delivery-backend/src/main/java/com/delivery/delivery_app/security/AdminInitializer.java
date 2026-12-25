@@ -17,8 +17,11 @@ public class AdminInitializer {
             @Value("${app.bootstrap.admin-phone:0600000000}") String phone,
             @Value("${app.bootstrap.admin-password:admin123}") String password) {
         return args -> {
-            String normalizedPhone = PhoneNumberNormalizer.normalize(phone);
-            if (repository.findAllByPhone(normalizedPhone).isEmpty()) {
+            // Only bootstrap an empty installation. The admin may change their
+            // phone from « Mon compte »; checking the bootstrap phone instead
+            // would recreate a second admin with the well-known default password.
+            if (!repository.existsByRole(Role.ADMIN)) {
+                String normalizedPhone = PhoneNumberNormalizer.normalize(phone);
                 repository.save(new UserEntity(null, "Administrateur", normalizedPhone, encoder.encode(password), Role.ADMIN, true));
             }
         };

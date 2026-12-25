@@ -351,6 +351,17 @@ export async function updateDriver(id: number, name: string, phone: string, pass
   })
 }
 
+export type AccountProfile = { id: number; name: string; phone: string; role: 'ADMIN' | 'DRIVER'; active: boolean }
+
+/** The connected admin's own account. */
+export async function fetchMyAccount() {
+  return request<AccountProfile>('/api/account')
+}
+
+export async function updateMyAccount(input: { name: string; phone: string; currentPassword: string; newPassword: string }) {
+  return request<AccountProfile>('/api/account', { method: 'PUT', body: JSON.stringify(input) })
+}
+
 export async function fetchDriver(id: number) {
   return request<UserResponse>(`/api/users/${id}`)
 }

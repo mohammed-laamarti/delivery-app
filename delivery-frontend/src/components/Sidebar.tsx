@@ -8,6 +8,7 @@ const items: { page: Page; label: string; icon: string }[] = [
   { page: 'scanner', label: 'Scanner sortie', icon: '⌗' },
   { page: 'drivers', label: 'Livreurs', icon: '♙' },
   { page: 'returns', label: 'Retours', icon: '↩' },
+  { page: 'account', label: 'Mon compte', icon: '⚙' },
 ]
 
 export function Sidebar({ activePage, onNavigate, returnsCount }: SidebarProps) {

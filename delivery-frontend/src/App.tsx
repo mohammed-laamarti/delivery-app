@@ -9,10 +9,11 @@ import { StatCard } from './components/StatCard'
 import { PackageTable } from './components/PackageTable'
 import { ExcelImportButton } from './components/ExcelImportButton'
 import { LoginPage } from './components/LoginPage'
+import { AccountPage } from './components/AccountPage'
 import { playValidatedScanSound } from './scanFeedback'
 import type { ScannedTicket } from './components/TicketOcrScanner'
 import { Pagination } from './components/Pagination'
-import { clearAuth, getAuth, type AuthUser } from './auth'
+import { clearAuth, getAuth, saveAuth, type AuthUser } from './auth'
 import { moroccoTodayIso } from './time'
 import type { DeliveryPackage, Driver, Page } from './types'
 
@@ -20,7 +21,7 @@ const DriverPage = lazy(() => import('./components/DriverPage').then((module) =>
 const BarcodeScanner = lazy(() => import('./components/BarcodeScanner').then((module) => ({ default: module.BarcodeScanner })))
 const TicketOcrScanner = lazy(() => import('./components/TicketOcrScanner').then((module) => ({ default: module.TicketOcrScanner })))
 
-const pageTitles: Record<Page, string> = { dashboard: 'Vue generale', packages: 'Colis', reception: 'Réception agence', scanner: 'Confirmation de départ', drivers: 'Livreurs', 'driver-details': 'Colis du livreur', returns: 'Retours' }
+const pageTitles: Record<Page, string> = { dashboard: 'Vue generale', packages: 'Colis', reception: 'Réception agence', scanner: 'Confirmation de départ', drivers: 'Livreurs', 'driver-details': 'Colis du livreur', returns: 'Retours', account: 'Mon compte' }
 type Refresh = () => Promise<void>
 const TABLE_PAGE_SIZE = 25
 /** Driver page filter listing every parcel still in delivery, whatever the selected day. */
@@ -775,7 +776,7 @@ function ReturnsPage({ packages, onRefresh, recoveryVersion }: { packages: Deliv
   </>
 }
 
-function AdminApp({ onLogout, onSessionExpired }: { onLogout: () => void; onSessionExpired: () => void }) {
+function AdminApp({ onLogout, onSessionExpired, adminName, onAccountUpdated }: { onLogout: () => void; onSessionExpired: () => void; adminName: string; onAccountUpdated: (name: string) => void }) {
   const [activePage, setActivePage] = useState<Page>('dashboard')
   const [recoveryVersion, setRecoveryVersion] = useState(0)
   const [packages, setPackages] = useState<DeliveryPackage[]>([])
@@ -867,15 +868,22 @@ function AdminApp({ onLogout, onSessionExpired }: { onLogout: () => void; onSess
         returns: stats?.returns ?? 0, earned: Number(stats?.deliveredAmount ?? 0) }
     })
   }, [dashboardOverview, drivers])
-  const pageContent = activePage === 'dashboard' ? <Dashboard packages={packages} drivers={drivers} overview={dashboardOverview} selectedDate={selectedDate} onNavigate={setActivePage} onImported={refresh} /> : activePage === 'packages' ? <PackagesPage recoveryVersion={recoveryVersion} selectedDate={selectedDate} onImported={refresh} /> : activePage === 'reception' ? <ReceptionPage packages={packagesForSelectedDate} onRefresh={refresh} /> : activePage === 'scanner' ? <ScannerPage drivers={driversForSelectedDate} onRefresh={refresh} /> : activePage === 'drivers' ? <DriversPage drivers={driversForSelectedDate} selectedDate={selectedDate} onRefresh={refresh} onViewPackages={(driver) => showDriverPackages(driver)} onViewInProgress={(driver) => showDriverPackages(driver, ALL_DAYS_IN_PROGRESS)} /> : activePage === 'driver-details' && selectedDriver ? <DriverPackagesPage recoveryVersion={recoveryVersion} key={`${selectedDriver.id}-${selectedDate}`} initialStatus={driverDetailsStatus} driver={selectedDriver} selectedDate={selectedDate} onBack={() => setActivePage('drivers')} /> : <ReturnsPage recoveryVersion={recoveryVersion} packages={packages} onRefresh={refresh} />
+  const pageContent = activePage === 'dashboard' ? <Dashboard packages={packages} drivers={drivers} overview={dashboardOverview} selectedDate={selectedDate} onNavigate={setActivePage} onImported={refresh} /> : activePage === 'packages' ? <PackagesPage recoveryVersion={recoveryVersion} selectedDate={selectedDate} onImported={refresh} /> : activePage === 'reception' ? <ReceptionPage packages={packagesForSelectedDate} onRefresh={refresh} /> : activePage === 'scanner' ? <ScannerPage drivers={driversForSelectedDate} onRefresh={refresh} /> : activePage === 'drivers' ? <DriversPage drivers={driversForSelectedDate} selectedDate={selectedDate} onRefresh={refresh} onViewPackages={(driver) => showDriverPackages(driver)} onViewInProgress={(driver) => showDriverPackages(driver, ALL_DAYS_IN_PROGRESS)} /> : activePage === 'account' ? <AccountPage onSaved={(profile) => onAccountUpdated(profile.name)} /> : activePage === 'driver-details' && selectedDriver ? <DriverPackagesPage recoveryVersion={recoveryVersion} key={`${selectedDriver.id}-${selectedDate}`} initialStatus={driverDetailsStatus} driver={selectedDriver} selectedDate={selectedDate} onBack={() => setActivePage('drivers')} /> : <ReturnsPage recoveryVersion={recoveryVersion} packages={packages} onRefresh={refresh} />
   const returnsCount = packages.filter((item) => item.status === 'RETOUR').length
-  return <div className="app-shell"><Sidebar activePage={activePage} onNavigate={setActivePage} returnsCount={returnsCount} /><main className="main"><Topbar title={pageTitles[activePage]} selectedDate={selectedDate} maxDate={currentDate} onDateChange={setSelectedDate} onLogout={onLogout} /><div className="content">{loading ? <div className="loading-state">Chargement des donnees...</div> : <>{error && <div className="error-state" role="alert">{error}<button className="secondary-button" onClick={() => { void refresh().catch(error => setError(errorMessage(error))) }}>Réessayer</button></div>}{pageContent}</>}</div></main></div>
+  return <div className="app-shell"><Sidebar activePage={activePage} onNavigate={setActivePage} returnsCount={returnsCount} /><main className="main"><Topbar title={pageTitles[activePage]} selectedDate={selectedDate} maxDate={currentDate} onDateChange={setSelectedDate} onLogout={onLogout} adminName={adminName} onOpenAccount={() => setActivePage('account')} /><div className="content">{loading ? <div className="loading-state">Chargement des donnees...</div> : <>{error && <div className="error-state" role="alert">{error}<button className="secondary-button" onClick={() => { void refresh().catch(error => setError(errorMessage(error))) }}>Réessayer</button></div>}{pageContent}</>}</div></main></div>
 }
 
 function App() {
   const [auth, setAuth] = useState<AuthUser | null>(() => getAuth())
   const [loginNotice, setLoginNotice] = useState('')
   const logout = useCallback(() => { clearAuth(); setAuth(null); setLoginNotice('') }, [])
+  // Keeps the session in step with « Mon compte » so a reload shows the new name.
+  const accountUpdated = useCallback((name: string) => {
+    if (!auth) return
+    const next = { ...auth, name }
+    saveAuth(next)
+    setAuth(next)
+  }, [auth])
   const sessionExpired = useCallback(() => {
     clearAuth()
     setAuth(null)
@@ -883,7 +891,7 @@ function App() {
   }, [])
   if (!auth) return <LoginPage notice={loginNotice} onLogin={() => { setLoginNotice(''); setAuth(getAuth()) }} />
   return <Suspense fallback={<div className="loading-state">Chargement...</div>}>
-    {auth.role === 'DRIVER' ? <DriverPage onSessionExpired={sessionExpired} onLogout={logout} driverName={auth.name} /> : <AdminApp onSessionExpired={sessionExpired} onLogout={logout} />}
+    {auth.role === 'DRIVER' ? <DriverPage onSessionExpired={sessionExpired} onLogout={logout} driverName={auth.name} /> : <AdminApp onSessionExpired={sessionExpired} onLogout={logout} adminName={auth.name} onAccountUpdated={accountUpdated} />}
   </Suspense>
 }
 
